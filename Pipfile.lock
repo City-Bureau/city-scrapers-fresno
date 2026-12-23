@@ -214,7 +214,7 @@
             ],
             "git": "https://github.com/City-Bureau/city-scrapers-core.git",
             "markers": "python_version >= '3.6' and python_version < '4.0'",
-            "ref": "1d06f640cdcfd5986e089379a134f8aec35ce2a9"
+            "ref": "fcb23924ed70122704b05f06daaf8ecd8f42e1d7"
         },
         "constantly": {
             "hashes": [
