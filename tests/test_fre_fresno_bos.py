@@ -5,6 +5,7 @@ from os.path import dirname, join
 import pytest
 from city_scrapers_core.constants import NOT_CLASSIFIED
 from freezegun import freeze_time
+from scrapy.http import HtmlResponse
 
 from city_scrapers.spiders.fre_fresno_bos import FreFresnoBosSpider
 
@@ -88,3 +89,56 @@ def test_classification():
 @pytest.mark.parametrize("item", parsed_items)
 def test_all_day(item):
     assert item["all_day"] is False
+
+
+@pytest.mark.parametrize("first_grid", [None, "UpcomingMeetings", "Other"])
+@pytest.mark.parametrize(
+    "header, body, source",
+    [
+        ("Meeting Body", "<a>Board of Supervisors</a>", "MeetingDetail.aspx?ID={}"),
+        (
+            "Name",
+            '<a href="DepartmentDetail.aspx?ID=1">Board of Supervisors</a>',
+            "DepartmentDetail.aspx?ID=1",
+        ),
+    ],
+)
+def test_legistar_calendar(header, body, source, first_grid):
+    def grid(name, date, event_id):
+        grid_id = f' id="ctl00_ContentPlaceHolder1_grid{name}_ctl00"' if name else ""
+        return f"""
+        <table class="rgMasterTable"{grid_id}>
+          <tr>
+            <th class="rgHeader">{header}</th>
+            <th class="rgHeader">Meeting Date</th>
+            <th class="rgHeader"><img alt="Export to Calendar"></th>
+            <th class="rgHeader">Meeting Time</th>
+            <th class="rgHeader">Agenda Materials</th>
+          </tr>
+          <tr class="rgRow">
+            <td>{body}</td>
+            <td>{date}</td>
+            <td><a href="View.ashx?M=IC&amp;ID={event_id}"><img></a></td>
+            <td>9:30 AM</td>
+            <td><a href="MeetingDetail.aspx?ID={event_id}">Agenda Materials</a></td>
+          </tr>
+        </table>
+        """
+
+    calendar = FreFresnoBosSpider()
+    html = '<input name="__VIEWSTATE" value="state">'
+    if first_grid:
+        html += grid(first_grid, "1/5/2027", 12)
+    legacy = header == "Name" and first_grid is None
+    html += grid(None if legacy else "Calendar", "12/8/2026", 11)
+    response = HtmlResponse(url=calendar.start_urls[0], body=html, encoding="utf-8")
+    first, second, *_ = calendar.parse(response)
+    meetings = list(first.callback(response))
+
+    base = "https://fresnocounty.legistar.com/"
+    expected = [(datetime(2026, 12, 8, 9, 30), base + source.format(11))]
+    if first_grid == "UpcomingMeetings":
+        expected.append((datetime(2027, 1, 5, 9, 30), base + source.format(12)))
+    assert sorted((m["start"], m["source"]) for m in meetings) == expected
+    assert all(m["title"] == "Board of Supervisors" for m in meetings)
+    assert list(second.callback(response)) == []
